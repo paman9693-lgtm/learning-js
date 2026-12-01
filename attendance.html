@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Attendance Tracker</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: Arial, sans-serif;
+            color: #172033;
+            background: #f3f6fb;
+        }
+
+        body {
+            max-width: 760px;
+            margin: 0 auto;
+            padding: 32px 20px;
+        }
+
+        h1 {
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            margin-top: 0;
+            color: #596579;
+        }
+
+        .panel {
+            margin-top: 20px;
+            padding: 20px;
+            border: 1px solid #dce3ef;
+            border-radius: 12px;
+            background: #fff;
+            box-shadow: 0 4px 16px #1720330d;
+        }
+
+        .toolbar,
+        .add-form,
+        .student-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .toolbar,
+        .add-form {
+            flex-wrap: wrap;
+        }
+
+        label {
+            font-weight: 600;
+        }
+
+        input,
+        select,
+        button {
+            min-height: 40px;
+            padding: 8px 12px;
+            border: 1px solid #cbd4e2;
+            border-radius: 7px;
+            font: inherit;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            min-width: 180px;
+        }
+
+        button {
+            border: 0;
+            background: #2457d6;
+            color: #fff;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #1946b5;
+        }
+
+        button.remove {
+            background: #fce8e8;
+            color: #a32121;
+        }
+
+        button.remove:hover {
+            background: #f8d3d3;
+        }
+
+        .summary {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 18px 0 0;
+        }
+
+        .summary span {
+            padding: 8px 12px;
+            border-radius: 20px;
+            background: #eef2fa;
+            font-size: 0.95rem;
+        }
+
+        .student-list {
+            display: grid;
+            gap: 10px;
+            margin: 18px 0 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .student-row {
+            justify-content: space-between;
+            padding: 12px;
+            border: 1px solid #e3e8f1;
+            border-radius: 8px;
+        }
+
+        .student-name {
+            overflow-wrap: anywhere;
+        }
+
+        .student-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .student-actions select {
+            min-width: 130px;
+        }
+
+        .student-actions button {
+            min-height: 36px;
+        }
+
+        .message {
+            min-height: 1.25em;
+            margin-bottom: 0;
+            color: #a32121;
+        }
+
+        .empty {
+            margin: 18px 0 0;
+            color: #596579;
+        }
+
+        @media (max-width: 520px) {
+            .student-row {
+                align-items: flex-start;
+                flex-direction: column;
+            }
+
+            .student-actions {
+                width: 100%;
+            }
+
+            .student-actions select {
+                flex: 1;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Attendance Tracker</h1>
+        <p class="subtitle">Add students and record attendance by date. Your data stays in this browser.</p>
+
+        <section class="panel" aria-labelledby="date-heading">
+            <div class="toolbar">
+                <label id="date-heading" for="attendance-date">Attendance date</label>
+                <input id="attendance-date" type="date">
+            </div>
+            <div class="summary" aria-live="polite">
+                <span id="present-count">Present: 0</span>
+                <span id="absent-count">Absent: 0</span>
+                <span id="unmarked-count">Not marked: 0</span>
+            </div>
+        </section>
+
+        <section class="panel" aria-labelledby="students-heading">
+            <h2 id="students-heading">Students</h2>
+            <form id="add-student-form" class="add-form">
+                <label for="student-name">Student name</label>
+                <input id="student-name" type="text" maxlength="80" autocomplete="off" required>
+                <button type="submit">Add student</button>
+            </form>
+            <p id="message" class="message" role="status" aria-live="polite"></p>
+            <p id="empty-state" class="empty">No students added yet.</p>
+            <ul id="student-list" class="student-list"></ul>
+        </section>
+    </main>
+
+    <script>
+        const storageKey = "attendance-tracker-v1";
+        const dateInput = document.getElementById("attendance-date");
+        const studentInput = document.getElementById("student-name");
+        const studentList = document.getElementById("student-list");
+        const emptyState = document.getElementById("empty-state");
+        const message = document.getElementById("message");
+        const presentCount = document.getElementById("present-count");
+        const absentCount = document.getElementById("absent-count");
+        const unmarkedCount = document.getElementById("unmarked-count");
+
+        function localDateString(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, "0");
+            const day = String(date.getDate()).padStart(2, "0");
+            return `${year}-${month}-${day}`;
+        }
+
+        function loadData() {
+            const savedData = localStorage.getItem(storageKey);
+            if (!savedData) {
+                return { students: [], attendance: {} };
+            }
+
+            const data = JSON.parse(savedData);
+            if (!data || !Array.isArray(data.students) || !data.attendance || typeof data.attendance !== "object") {
+                throw new Error("Saved attendance data has an invalid format.");
+            }
+            return data;
+        }
+
+        let data;
+        try {
+            data = loadData();
+        } catch (error) {
+            data = { students: [], attendance: {} };
+            message.textContent = `Could not load saved data: ${error.message}`;
+        }
+
+        function saveData() {
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(data));
+                message.textContent = "";
+                return true;
+            } catch (error) {
+                message.textContent = `Could not save attendance: ${error.message}`;
+                return false;
+            }
+        }
+
+        function render() {
+            const selectedDate = dateInput.value;
+            const dailyAttendance = data.attendance[selectedDate] || {};
+            let present = 0;
+            let absent = 0;
+            let unmarked = 0;
+
+            studentList.replaceChildren();
+            emptyState.hidden = data.students.length > 0;
+
+            data.students.forEach(function (student) {
+                const status = dailyAttendance[student.id] || "";
+                if (status === "present") {
+                    present += 1;
+                } else if (status === "absent") {
+                    absent += 1;
+                } else {
+                    unmarked += 1;
+                }
+
+                const row = document.createElement("li");
+                row.className = "student-row";
+
+                const name = document.createElement("span");
+                name.className = "student-name";
+                name.textContent = student.name;
+
+                const actions = document.createElement("div");
+                actions.className = "student-actions";
+
+                const statusSelect = document.createElement("select");
+                statusSelect.setAttribute("aria-label", `Attendance for ${student.name}`);
+                statusSelect.dataset.studentId = student.id;
+                [
+                    ["", "Not marked"],
+                    ["present", "Present"],
+                    ["absent", "Absent"]
+                ].forEach(function (optionData) {
+                    const option = document.createElement("option");
+                    option.value = optionData[0];
+                    option.textContent = optionData[1];
+                    statusSelect.appendChild(option);
+                });
+                statusSelect.value = status;
+
+                const removeButton = document.createElement("button");
+                removeButton.type = "button";
+                removeButton.className = "remove";
+                removeButton.textContent = "Remove";
+                removeButton.dataset.removeStudentId = student.id;
+                removeButton.setAttribute("aria-label", `Remove ${student.name}`);
+
+                actions.append(statusSelect, removeButton);
+                row.append(name, actions);
+                studentList.appendChild(row);
+            });
+
+            presentCount.textContent = `Present: ${present}`;
+            absentCount.textContent = `Absent: ${absent}`;
+            unmarkedCount.textContent = `Not marked: ${unmarked}`;
+        }
+
+        dateInput.value = localDateString(new Date());
+        render();
+
+        document.getElementById("add-student-form").addEventListener("submit", function (event) {
+            event.preventDefault();
+            const name = studentInput.value.trim();
+            if (!name) {
+                message.textContent = "Enter a student name.";
+                return;
+            }
+
+            const alreadyExists = data.students.some(function (student) {
+                return student.name.toLocaleLowerCase() === name.toLocaleLowerCase();
+            });
+            if (alreadyExists) {
+                message.textContent = "That student is already on the list.";
+                return;
+            }
+
+            const student = {
+                id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+                name: name
+            };
+            data.students.push(student);
+            saveData();
+            studentInput.value = "";
+            render();
+            studentInput.focus();
+        });
+
+        studentList.addEventListener("change", function (event) {
+            const studentId = event.target.dataset.studentId;
+            if (!studentId) {
+                return;
+            }
+
+            const dailyAttendance = data.attendance[dateInput.value] || {};
+            if (event.target.value) {
+                dailyAttendance[studentId] = event.target.value;
+            } else {
+                delete dailyAttendance[studentId];
+            }
+            data.attendance[dateInput.value] = dailyAttendance;
+            saveData();
+            render();
+        });
+
+        studentList.addEventListener("click", function (event) {
+            const studentId = event.target.dataset.removeStudentId;
+            if (!studentId) {
+                return;
+            }
+
+            const student = data.students.find(function (item) {
+                return item.id === studentId;
+            });
+            if (!student || !window.confirm(`Remove ${student.name} and their attendance history?`)) {
+                return;
+            }
+
+            data.students = data.students.filter(function (item) {
+                return item.id !== studentId;
+            });
+            Object.values(data.attendance).forEach(function (dailyAttendance) {
+                delete dailyAttendance[studentId];
+            });
+            saveData();
+            render();
+        });
+
+        dateInput.addEventListener("change", render);
+    </script>
+</body>
+</html>
